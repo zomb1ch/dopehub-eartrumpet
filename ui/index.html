@@ -32,7 +32,7 @@
   }
   button { font-family: inherit; color: inherit; }
   .glyph {
-    font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets";
+    font-family: "Segoe MDL2 Assets";
     font-weight: 400;
     font-style: normal;
     line-height: 1;
@@ -177,7 +177,7 @@
     justify-content: center;
     background: var(--icon-bg, var(--accent));
     color: #ffffff;
-    font-family: "Segoe UI Variable Text", "Segoe UI";
+    font-family: "Segoe UI Variable Display", "Segoe UI";
     font-size: 16px;               /* Mutable_AppIconTextFontSize */
     font-weight: 600;
     pointer-events: none;
@@ -188,7 +188,10 @@
     border: 1.6px solid var(--text);
     color: var(--text);
   }
-  .app-icon.system .glyph { font-size: 15px; }
+  .app-icon.system .glyph {
+    font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets";
+    font-size: 15.3px;
+  }
   .device-glyph {
     position: absolute;
     left: 9px;

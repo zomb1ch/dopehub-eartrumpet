@@ -418,6 +418,9 @@ impl AppState {
                         "src": self.welcome_gif
                     }));
                 }
+                if self.visible {
+                    self.refresh_backdrop();
+                }
             }
             _ => {}
         }

@@ -1,6 +1,6 @@
 [package]
 name = "eartrumpet"
-version = "1.0.1"
+version = "1.0.2"
 edition = "2021"
 description = "EarTrumpet+ — per-app volume mixer with per-app boost, packaged as a DopeHub module"
 license = "MIT"

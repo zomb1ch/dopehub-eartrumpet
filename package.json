@@ -1,7 +1,7 @@
 {
   "name": "dopehub-eartrumpet",
   "private": true,
-  "version": "1.0.1",
+  "version": "1.0.2",
   "type": "module",
   "description": "EarTrumpet+ — программа-модуль DopeHub на Rust",
   "scripts": {
