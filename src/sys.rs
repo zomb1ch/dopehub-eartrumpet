@@ -7,10 +7,11 @@ use base64::Engine;
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::path::Path;
-use windows_sys::Win32::Foundation::{CloseHandle, POINT, RECT};
+use windows_sys::Win32::Foundation::{CloseHandle, HWND, POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
-    CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetObjectW, SelectObject, BITMAP,
-    BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HGDIOBJ,
+    CreateCompatibleBitmap, CreateCompatibleDC, CreateRoundRectRgn, DeleteDC, DeleteObject, GetDC,
+    GetDIBits, GetObjectW, ReleaseDC, SelectObject, SetStretchBltMode, SetWindowRgn, StretchBlt, BITMAP,
+    BITMAPINFO, BITMAPINFOHEADER, BI_RGB, COLORONCOLOR, DIB_RGB_COLORS, HGDIOBJ, SRCCOPY,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
@@ -23,8 +24,8 @@ use windows_sys::Win32::System::Threading::{
 };
 use windows_sys::Win32::UI::Shell::{SHDefExtractIconW, ShellExecuteW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DestroyIcon, GetCursorPos, GetIconInfo, SystemParametersInfoW, HICON, ICONINFO,
-    SPI_GETWORKAREA, SW_SHOWNORMAL,
+    DestroyIcon, GetCursorPos, GetIconInfo, GetWindowRect, SetWindowDisplayAffinity,
+    SystemParametersInfoW, HICON, ICONINFO, SPI_GETWORKAREA, SW_SHOWNORMAL,
 };
 
 pub fn wide(s: &str) -> Vec<u16> {
@@ -138,9 +139,18 @@ pub fn file_description(path: &str) -> Option<String> {
     None
 }
 
-/// Extracts the application icon as a `data:image/png;base64,...` URL, ready
-/// to be used in the web UI (which has no access to local files).
-pub fn icon_data_url(path: &str) -> Option<String> {
+/// An application icon in the two forms the original EarTrumpet+ interface
+/// uses: a square PNG for the circular tile, and the tile background colour
+/// derived from the icon's dominant colour (adjusted like AppIconView does).
+pub struct ExtractedIcon {
+    pub data_url: String,
+    pub circle_bg: String,
+}
+
+/// Extracts the application icon ready for the web UI (which has no access to
+/// local files). Transparent padding is cropped so the artwork fills the
+/// circular tile, matching the original WPF control.
+pub fn icon_for_path(path: &str) -> Option<ExtractedIcon> {
     let path_w = wide(path);
     let mut large: HICON = std::ptr::null_mut();
     let mut small: HICON = std::ptr::null_mut();
@@ -158,11 +168,12 @@ pub fn icon_data_url(path: &str) -> Option<String> {
     let result = if icon.is_null() {
         None
     } else {
-        icon_to_png(icon).map(|png| {
-            format!(
+        icon_to_png(icon).map(|(png, circle_bg)| ExtractedIcon {
+            data_url: format!(
                 "data:image/png;base64,{}",
                 base64::engine::general_purpose::STANDARD.encode(png)
-            )
+            ),
+            circle_bg,
         })
     };
     unsafe {
@@ -176,7 +187,7 @@ pub fn icon_data_url(path: &str) -> Option<String> {
     result
 }
 
-fn icon_to_png(icon: HICON) -> Option<Vec<u8>> {
+fn icon_to_png(icon: HICON) -> Option<(Vec<u8>, String)> {
     unsafe {
         let mut info: ICONINFO = std::mem::zeroed();
         if GetIconInfo(icon, &mut info) == 0 {
@@ -260,7 +271,12 @@ fn icon_to_png(icon: HICON) -> Option<Vec<u8>> {
                     rgba[i * 4 + 2] = b as u8;
                     rgba[i * 4 + 3] = a as u8;
                 }
-                result = Some(encode_png(width as u32, height as u32, &rgba));
+                let circle_bg = circle_color(&rgba);
+                let (cropped, cw, ch) = crop_to_content(&rgba, width as u32, height as u32);
+                result = Some((
+                    encode_png(cw, ch, &cropped),
+                    circle_bg,
+                ));
             }
             DeleteDC(dc);
         }
@@ -270,6 +286,92 @@ fn icon_to_png(icon: HICON) -> Option<Vec<u8>> {
         }
         result
     }
+}
+
+/// Average colour of the opaque pixels, adjusted with the same rules as the
+/// original AppIconView.GetCircleColor.
+fn circle_color(rgba: &[u8]) -> String {
+    let total = rgba.len() / 4;
+    if total == 0 {
+        return "#0078D7".to_string();
+    }
+    let mut covered = 0usize;
+    let mut sum_r = 0u64;
+    let mut sum_g = 0u64;
+    let mut sum_b = 0u64;
+    let mut sum_a = 0u64;
+    for px in rgba.chunks_exact(4) {
+        let a = px[3] as u64;
+        if a > 24 {
+            covered += 1;
+            sum_r += px[0] as u64 * a;
+            sum_g += px[1] as u64 * a;
+            sum_b += px[2] as u64 * a;
+            sum_a += a;
+        }
+    }
+    if sum_a == 0 {
+        return "#0078D7".to_string();
+    }
+    let r = (sum_r / sum_a) as f64;
+    let g = (sum_g / sum_a) as f64;
+    let b = (sum_b / sum_a) as f64;
+    let coverage = covered as f64 / total as f64;
+    let luminance = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0;
+    let (mut out_r, mut out_g, mut out_b) = (r, g, b);
+    if coverage < 0.9 {
+        let (target, amount) = if luminance > 0.78 {
+            ((0.0, 0.0, 0.0), 0.28)
+        } else if luminance < 0.18 {
+            ((255.0, 255.0, 255.0), 0.28)
+        } else if luminance > 0.5 {
+            ((0.0, 0.0, 0.0), 0.12)
+        } else {
+            ((255.0, 255.0, 255.0), 0.12)
+        };
+        out_r = r + (target.0 - r) * amount;
+        out_g = g + (target.1 - g) * amount;
+        out_b = b + (target.2 - b) * amount;
+    }
+    format!(
+        "#{:02X}{:02X}{:02X}",
+        out_r.round().clamp(0.0, 255.0) as u8,
+        out_g.round().clamp(0.0, 255.0) as u8,
+        out_b.round().clamp(0.0, 255.0) as u8
+    )
+}
+
+/// Crops fully transparent padding around the artwork.
+fn crop_to_content(rgba: &[u8], width: u32, height: u32) -> (Vec<u8>, u32, u32) {
+    let w = width as usize;
+    let h = height as usize;
+    if w == 0 || h == 0 || rgba.len() < w * h * 4 {
+        return (rgba.to_vec(), width, height);
+    }
+    let (mut min_x, mut min_y, mut max_x, mut max_y) = (w, h, 0usize, 0usize);
+    let mut found = false;
+    for y in 0..h {
+        for x in 0..w {
+            if rgba[(y * w + x) * 4 + 3] > 8 {
+                found = true;
+                min_x = min_x.min(x);
+                min_y = min_y.min(y);
+                max_x = max_x.max(x);
+                max_y = max_y.max(y);
+            }
+        }
+    }
+    if !found || (min_x == 0 && min_y == 0 && max_x + 1 == w && max_y + 1 == h) {
+        return (rgba.to_vec(), width, height);
+    }
+    let cw = max_x - min_x + 1;
+    let ch = max_y - min_y + 1;
+    let mut out = vec![0u8; cw * ch * 4];
+    for y in 0..ch {
+        let src = ((min_y + y) * w + min_x) * 4;
+        out[y * cw * 4..(y + 1) * cw * 4].copy_from_slice(&rgba[src..src + cw * 4]);
+    }
+    (out, cw as u32, ch as u32)
 }
 
 /// Minimal PNG encoder using stored (uncompressed) deflate blocks. Icons are
@@ -338,6 +440,239 @@ fn adler32(data: &[u8]) -> u32 {
         b = (b + a) % 65_521;
     }
     (b << 16) | a
+}
+
+/// Windows system accent colour (`SystemAccent` in EarTrumpet terms), read
+/// from the same DWM registry value the shell uses. Stored as 0xAABBGGRR.
+pub fn system_accent_hex() -> String {
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
+    let key = wide("Software\\Microsoft\\Windows\\DWM");
+    let value_name = wide("AccentColor");
+    let mut value: u32 = 0;
+    let mut size: u32 = 4;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            value_name.as_ptr(),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            &mut value as *mut u32 as *mut c_void,
+            &mut size,
+        )
+    };
+    if status == 0 && value != 0 {
+        let r = value & 0xff;
+        let g = (value >> 8) & 0xff;
+        let b = (value >> 16) & 0xff;
+        format!("#{r:02X}{g:02X}{b:02X}")
+    } else {
+        "#0078D7".to_string()
+    }
+}
+
+/// Clips the window to a rounded rectangle. The original EarTrumpet+ uses
+/// layered windows with a 39px (flyout) or 32px (settings, welcome) clip; a
+/// window region gives the same shape without relying on transparency.
+pub fn set_rounded_region(hwnd: isize, radius: i32) {
+    if hwnd == 0 {
+        return;
+    }
+    let mut rect = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    unsafe {
+        if GetWindowRect(hwnd as HWND, &mut rect) == 0 {
+            return;
+        }
+    }
+    let width = rect.right - rect.left;
+    let height = rect.bottom - rect.top;
+    if width <= 0 || height <= 0 {
+        return;
+    }
+    let radius = radius.max(0).min(width / 2).min(height / 2);
+    unsafe {
+        let region = CreateRoundRectRgn(0, 0, width + 1, height + 1, radius * 2, radius * 2);
+        if region.is_null() {
+            return;
+        }
+        let ok = SetWindowRgn(hwnd as HWND, region, 1);
+        if ok == 0 {
+            DeleteObject(region as HGDIOBJ);
+        }
+    }
+}
+
+/// Blurs the desktop behind the window (downsampled 4x) and returns it as a
+/// PNG data URL. This is the Rust equivalent of AcrylicBackdropSurface: the
+/// window is excluded from the capture for the duration of the GDI call, the
+/// desktop behind it is captured, blurred and tinted by the UI.
+pub fn capture_backdrop_data_url(hwnd: isize, scale: f64) -> Option<String> {
+    const WDA_EXCLUDEFROMCAPTURE: u32 = 0x0000_0011;
+    const WDA_NONE: u32 = 0;
+    const DOWNSAMPLE: i32 = 4;
+
+    unsafe {
+        let mut rect = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        if GetWindowRect(hwnd as HWND, &mut rect) == 0 {
+            return None;
+        }
+        let width = rect.right - rect.left;
+        let height = rect.bottom - rect.top;
+        if width < 8 || height < 8 {
+            return None;
+        }
+        let small_w = ((width + DOWNSAMPLE - 1) / DOWNSAMPLE).max(1);
+        let small_h = ((height + DOWNSAMPLE - 1) / DOWNSAMPLE).max(1);
+        let blur_radius = (((18.0 * scale) / DOWNSAMPLE as f64).round() as i32).max(2) as usize;
+
+        let excluded = SetWindowDisplayAffinity(hwnd as HWND, WDA_EXCLUDEFROMCAPTURE) != 0;
+        if !excluded {
+            // Without capture exclusion the screenshot would contain the
+            // window itself. Fall back to the solid theme colour instead.
+            return None;
+        }
+        let result = (|| -> Option<String> {
+            let screen_dc = GetDC(std::ptr::null_mut());
+            if screen_dc.is_null() {
+                return None;
+            }
+            let mem_dc = CreateCompatibleDC(screen_dc);
+            if mem_dc.is_null() {
+                ReleaseDC(std::ptr::null_mut(), screen_dc);
+                return None;
+            }
+            let bitmap = CreateCompatibleBitmap(screen_dc, small_w, small_h);
+            if bitmap.is_null() {
+                DeleteDC(mem_dc);
+                ReleaseDC(std::ptr::null_mut(), screen_dc);
+                return None;
+            }
+            let old = SelectObject(mem_dc, bitmap as HGDIOBJ);
+            SetStretchBltMode(mem_dc, COLORONCOLOR);
+            let blt = StretchBlt(
+                mem_dc,
+                0,
+                0,
+                small_w,
+                small_h,
+                screen_dc,
+                rect.left,
+                rect.top,
+                width,
+                height,
+                SRCCOPY,
+            );
+            SelectObject(mem_dc, old);
+
+            let mut data_url = None;
+            if blt != 0 {
+                let mut bmi: BITMAPINFO = std::mem::zeroed();
+                bmi.bmiHeader = BITMAPINFOHEADER {
+                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: small_w,
+                    biHeight: -small_h,
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB,
+                    biSizeImage: 0,
+                    biXPelsPerMeter: 0,
+                    biYPelsPerMeter: 0,
+                    biClrUsed: 0,
+                    biClrImportant: 0,
+                };
+                let mut pixels = vec![0u8; (small_w * small_h * 4) as usize];
+                let lines = GetDIBits(
+                    mem_dc,
+                    bitmap,
+                    0,
+                    small_h as u32,
+                    pixels.as_mut_ptr() as *mut c_void,
+                    &mut bmi,
+                    DIB_RGB_COLORS,
+                );
+                if lines != 0 {
+                    let mut rgba = vec![0u8; pixels.len()];
+                    for (index, px) in pixels.chunks_exact(4).enumerate() {
+                        rgba[index * 4] = px[2];
+                        rgba[index * 4 + 1] = px[1];
+                        rgba[index * 4 + 2] = px[0];
+                        rgba[index * 4 + 3] = 255;
+                    }
+                    box_blur_rgba(&mut rgba, small_w as usize, small_h as usize, blur_radius);
+                    let png = encode_png(small_w as u32, small_h as u32, &rgba);
+                    data_url = Some(format!(
+                        "data:image/png;base64,{}",
+                        base64::engine::general_purpose::STANDARD.encode(png)
+                    ));
+                }
+            }
+            DeleteObject(bitmap as HGDIOBJ);
+            DeleteDC(mem_dc);
+            ReleaseDC(std::ptr::null_mut(), screen_dc);
+            data_url
+        })();
+
+        if excluded {
+            SetWindowDisplayAffinity(hwnd as HWND, WDA_NONE);
+        }
+        result
+    }
+}
+
+fn box_blur_rgba(buffer: &mut [u8], width: usize, height: usize, radius: usize) {
+    if radius == 0 || width == 0 || height == 0 {
+        return;
+    }
+    let mut horizontal = vec![0u8; buffer.len()];
+    let r = radius as i32;
+    for y in 0..height {
+        for x in 0..width {
+            let mut sum = [0u32; 3];
+            let mut count = 0u32;
+            for dx in -r..=r {
+                let nx = (x as i32 + dx).clamp(0, width as i32 - 1) as usize;
+                let index = (y * width + nx) * 4;
+                for c in 0..3 {
+                    sum[c] += buffer[index + c] as u32;
+                }
+                count += 1;
+            }
+            let out = (y * width + x) * 4;
+            for c in 0..3 {
+                horizontal[out + c] = (sum[c] / count) as u8;
+            }
+            horizontal[out + 3] = 255;
+        }
+    }
+    for y in 0..height {
+        for x in 0..width {
+            let mut sum = [0u32; 3];
+            let mut count = 0u32;
+            for dy in -r..=r {
+                let ny = (y as i32 + dy).clamp(0, height as i32 - 1) as usize;
+                let index = (ny * width + x) * 4;
+                for c in 0..3 {
+                    sum[c] += horizontal[index + c] as u32;
+                }
+                count += 1;
+            }
+            let out = (y * width + x) * 4;
+            for c in 0..3 {
+                buffer[out + c] = (sum[c] / count) as u8;
+            }
+            buffer[out + 3] = 255;
+        }
+    }
 }
 
 pub fn process_parent_map() -> HashMap<u32, u32> {

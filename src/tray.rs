@@ -39,6 +39,7 @@ const HK_FLYOUT: i32 = 1;
 const HK_SETTINGS: i32 = 2;
 const HK_VOLUME_UP: i32 = 3;
 const HK_VOLUME_DOWN: i32 = 4;
+const HK_OPEN_MIXER: i32 = 5;
 
 const CMD_OPEN_FLYOUT: u32 = 1;
 const CMD_SETTINGS: u32 = 2;
@@ -240,12 +241,20 @@ pub fn register_hotkeys(hotkeys: &Hotkeys) -> Result<(), String> {
         return Err("tray not initialized".to_string());
     };
     let hwnd = state.hwnd as HWND;
+    let all_ids = [
+        HK_FLYOUT,
+        HK_SETTINGS,
+        HK_VOLUME_UP,
+        HK_VOLUME_DOWN,
+        HK_OPEN_MIXER,
+    ];
     unsafe {
-        for id in [HK_FLYOUT, HK_SETTINGS, HK_VOLUME_UP, HK_VOLUME_DOWN] {
+        for id in all_ids {
             UnregisterHotKey(hwnd, id);
         }
-        let entries: [(i32, &crate::settings::Hotkey); 4] = [
+        let entries: [(i32, &crate::settings::Hotkey); 5] = [
             (HK_FLYOUT, &hotkeys.open_flyout),
+            (HK_OPEN_MIXER, &hotkeys.open_mixer),
             (HK_SETTINGS, &hotkeys.open_settings),
             (HK_VOLUME_UP, &hotkeys.volume_up),
             (HK_VOLUME_DOWN, &hotkeys.volume_down),
@@ -261,7 +270,7 @@ pub fn register_hotkeys(hotkeys: &Hotkeys) -> Result<(), String> {
                 hotkey.vk,
             );
             if ok == 0 {
-                for other in [HK_FLYOUT, HK_SETTINGS, HK_VOLUME_UP, HK_VOLUME_DOWN] {
+                for other in all_ids {
                     UnregisterHotKey(hwnd, other);
                 }
                 return Err(hotkey.label());

@@ -4,7 +4,7 @@
 #![cfg(windows)]
 
 use crate::boost::BoostManager;
-use crate::settings::{HiddenProcess, Hotkeys, Settings, MAX_BOOST_PERCENT, MIN_BOOST_PERCENT};
+use crate::settings::{Hotkeys, Settings, MAX_BOOST_PERCENT, MIN_BOOST_PERCENT};
 use crate::sys;
 use crate::UserEvent;
 use serde::Serialize;
@@ -73,6 +73,8 @@ pub struct AppState {
     pub name: String,
     pub exe: String,
     pub icon: Option<String>,
+    /// Circular tile background derived from the icon's dominant colour.
+    pub icon_bg: Option<String>,
     pub volume: i32,
     pub muted: bool,
     pub peak: f32,
@@ -86,6 +88,7 @@ pub struct ProcessState {
     pub exe: String,
     pub name: String,
     pub icon: Option<String>,
+    pub icon_bg: Option<String>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -94,7 +97,7 @@ pub struct UiSnapshot {
     pub default_device_id: Option<String>,
     pub apps: Vec<AppState>,
     pub active_processes: Vec<ProcessState>,
-    pub hidden: Vec<HiddenProcess>,
+    pub hidden: Vec<ProcessState>,
     pub hotkeys: Hotkeys,
     pub first_run: bool,
     pub version: String,
@@ -385,7 +388,12 @@ pub fn activate_process_loopback(root_pid: u32) -> Result<IAudioClient, String> 
         this: *mut c_void,
         operation: *mut c_void,
     ) -> HRESULT {
-        let handler = &*(this as *const Handler);
+        // Take the sender out first so the handler is no longer touched after
+        // the final Release below.
+        let sender = {
+            let handler = &*(this as *const Handler);
+            handler.sender.lock().ok().and_then(|mut slot| slot.take())
+        };
         let mut hr = HRESULT(0x8000_4005u32 as i32); // E_FAIL
         let mut activated: Option<IUnknown> = None;
         if !operation.is_null() {
@@ -394,9 +402,13 @@ pub fn activate_process_loopback(root_pid: u32) -> Result<IAudioClient, String> 
                 hr = HRESULT(0x8000_4005u32 as i32);
             }
         }
-        if let Some(sender) = handler.sender.lock().ok().and_then(|mut s| s.take()) {
+        if let Some(sender) = sender {
             let _ = sender.send((hr.0, activated));
         }
+        // Drop the owner's reference. The activation API holds its own
+        // reference until this callback returns; together these two releases
+        // free the handler exactly once.
+        release(this);
         S_OK
     }
 
@@ -439,19 +451,27 @@ pub fn activate_process_loopback(root_pid: u32) -> Result<IAudioClient, String> 
             &completion,
         )
     };
-    // Release our own reference; the async operation holds its own until the
-    // completion callback runs.
-    unsafe {
-        release(handler as *mut c_void);
-    }
-    drop(completion);
 
     let _operation = match op_result {
-        Ok(op) => op,
-        Err(error) => return Err(format!("ActivateAudioInterfaceAsync: {error}")),
+        Ok(operation) => {
+            // Keep our owner reference alive until the completion callback
+            // runs. The callback releases it, so the handler cannot be freed
+            // while the asynchronous activation still points at it — even if
+            // this wait times out. (Releasing the interface here as well as
+            // calling Release manually used to free the callback while WASAPI
+            // still invoked it, which crashed the process in mmdevapi.dll.)
+            std::mem::forget(completion);
+            operation
+        }
+        Err(error) => {
+            // The call failed synchronously and took no reference: drop the
+            // only reference ourselves.
+            drop(completion);
+            return Err(format!("ActivateAudioInterfaceAsync: {error}"));
+        }
     };
 
-    match receiver.recv_timeout(Duration::from_secs(10)) {
+    match receiver.recv_timeout(Duration::from_secs(4)) {
         Ok((hr, activated)) => {
             if hr < 0 {
                 return Err(format!(
@@ -465,7 +485,38 @@ pub fn activate_process_loopback(root_pid: u32) -> Result<IAudioClient, String> 
                 .map_err(|e| format!("IAudioClient cast failed: {e}"))?;
             Ok(client)
         }
-        Err(_) => Err("Process loopback activation timed out".to_string()),
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            Err("Process loopback activation timed out".to_string())
+        }
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+            Err("Process loopback activation channel closed unexpectedly".to_string())
+        }
+    }
+}
+
+/// Diagnostic helper (`--loopback-selftest`): exercises the asynchronous
+/// process-loopback activation (including its failure paths) without starting
+/// a capture stream or touching any session volume.
+pub fn loopback_selftest(pid: u32, attempts: usize) {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+    }
+    for attempt in 0..attempts {
+        match activate_process_loopback(pid) {
+            Ok(client) => {
+                println!("attempt {attempt}: activation ok");
+                drop(client);
+            }
+            Err(error) => println!("attempt {attempt}: {error}"),
+        }
+    }
+    // Give a late callback time to arrive after the waits have returned; with
+    // the old double-Release this used to crash the process here.
+    println!("waiting 6s for late callbacks...");
+    std::thread::sleep(Duration::from_secs(6));
+    println!("selftest done");
+    unsafe {
+        CoUninitialize();
     }
 }
 
@@ -513,6 +564,7 @@ fn set_default_device(device_id: &str) -> Result<(), String> {
 struct AppMeta {
     name: String,
     icon: Option<String>,
+    icon_bg: Option<String>,
 }
 
 struct AppGroup {
@@ -521,6 +573,7 @@ struct AppGroup {
     is_system: bool,
     name: String,
     icon: Option<String>,
+    icon_bg: Option<String>,
     can_boost: bool,
     native_volume: f32,
     native_muted: bool,
@@ -582,16 +635,22 @@ impl Worker {
             return AppMeta {
                 name: meta.name.clone(),
                 icon: meta.icon.clone(),
+                icon_bg: meta.icon_bg.clone(),
             };
         }
         let name = sys::app_display_name(exe, path);
-        let icon = path.and_then(sys::icon_data_url);
+        let extracted = path.and_then(sys::icon_for_path);
+        let (icon, icon_bg) = match extracted {
+            Some(icon) => (Some(icon.data_url), Some(icon.circle_bg)),
+            None => (None, None),
+        };
         let meta = AppMeta {
             name: name.clone(),
             icon: icon.clone(),
+            icon_bg: icon_bg.clone(),
         };
         self.meta.insert(exe.to_string(), meta);
-        AppMeta { name, icon }
+        AppMeta { name, icon, icon_bg }
     }
 
     fn enumerate_leaves(&self) -> Vec<Leaf> {
@@ -709,6 +768,7 @@ impl Worker {
                     is_system: true,
                     name: "System sounds".to_string(),
                     icon: None,
+                    icon_bg: None,
                     can_boost: false,
                     native_volume: leaf.volume,
                     native_muted: leaf.muted,
@@ -731,6 +791,7 @@ impl Worker {
                 is_system: false,
                 name: meta.name,
                 icon: meta.icon,
+                icon_bg: meta.icon_bg,
                 can_boost: !app_id.starts_with("pid-"),
                 native_volume: leaf.volume,
                 native_muted: leaf.muted,
@@ -760,6 +821,7 @@ impl Worker {
                             name: g.name,
                             exe: g.exe,
                             icon: g.icon,
+                            icon_bg: g.icon_bg,
                             volume: boost_percent.clamp(MIN_BOOST_PERCENT, MAX_BOOST_PERCENT),
                             muted,
                             peak,
@@ -780,6 +842,7 @@ impl Worker {
                     name: g.name,
                     exe: g.exe,
                     icon: g.icon,
+                    icon_bg: g.icon_bg,
                     volume: (native_volume * 100.0).round() as i32,
                     muted,
                     peak,
@@ -796,7 +859,8 @@ impl Worker {
                 .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
         });
 
-        // Processes for the settings page (all outputs, hidden ones excluded).
+        // Metadata for every running process (all outputs), including hidden
+        // ones so the settings page can show their real icons.
         let mut process_map: BTreeMap<String, ProcessState> = BTreeMap::new();
         for leaf in &all_leaves {
             if leaf.is_system
@@ -804,10 +868,8 @@ impl Worker {
                 || leaf.pid == self.own_pid
                 || leaf.exe.is_empty()
                 || leaf.exe.starts_with("pid-")
+                || process_map.contains_key(&leaf.exe)
             {
-                continue;
-            }
-            if self.settings.is_hidden(&leaf.exe) || process_map.contains_key(&leaf.exe) {
                 continue;
             }
             let meta = self.meta_for(&leaf.exe, leaf.path.as_deref());
@@ -817,18 +879,39 @@ impl Worker {
                     exe: leaf.exe.clone(),
                     name: meta.name,
                     icon: meta.icon,
+                    icon_bg: meta.icon_bg,
                 },
             );
         }
-        let mut active_processes: Vec<ProcessState> = process_map.into_values().collect();
+        let mut active_processes: Vec<ProcessState> = process_map
+            .values()
+            .filter(|process| !self.settings.is_hidden(&process.exe))
+            .cloned()
+            .collect();
         active_processes.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+
+        let mut hidden_processes: Vec<ProcessState> = self
+            .settings
+            .hidden_processes
+            .iter()
+            .map(|hidden| match process_map.get(&hidden.exe.to_ascii_lowercase()) {
+                Some(running) => running.clone(),
+                None => ProcessState {
+                    exe: hidden.exe.clone(),
+                    name: hidden.name.clone(),
+                    icon: None,
+                    icon_bg: None,
+                },
+            })
+            .collect();
+        hidden_processes.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
 
         let snapshot = UiSnapshot {
             devices,
             default_device_id: default_id,
             apps,
             active_processes,
-            hidden: self.settings.hidden_processes.clone(),
+            hidden: hidden_processes,
             hotkeys: self.settings.hotkeys.clone(),
             first_run: !self.settings.has_shown_first_run,
             version: env!("CARGO_PKG_VERSION").to_string(),
@@ -846,7 +929,17 @@ impl Worker {
                 default_device_id: None,
                 apps: Vec::new(),
                 active_processes: Vec::new(),
-                hidden: self.settings.hidden_processes.clone(),
+                hidden: self
+                    .settings
+                    .hidden_processes
+                    .iter()
+                    .map(|hidden| ProcessState {
+                        exe: hidden.exe.clone(),
+                        name: hidden.name.clone(),
+                        icon: None,
+                        icon_bg: None,
+                    })
+                    .collect(),
                 hotkeys: self.settings.hotkeys.clone(),
                 first_run: !self.settings.has_shown_first_run,
                 version: env!("CARGO_PKG_VERSION").to_string(),

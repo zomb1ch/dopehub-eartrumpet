@@ -24,7 +24,7 @@ use tao::platform::windows::WindowExtWindows;
 use tao::window::WindowBuilder;
 use wry::WebViewBuilder;
 
-const UI_HTML: &str = include_str!("../ui/index.html");
+const UI_TEMPLATE: &str = include_str!("../ui/index.html");
 const APP_TITLE: &str = "EarTrumpet+";
 
 // ---------------------------------------------------------------------------
@@ -70,8 +70,8 @@ impl View {
     fn initial_size(self) -> (f32, f32) {
         match self {
             View::Flyout => (360.0, 520.0),
-            View::Settings => (880.0, 640.0),
-            View::Welcome => (760.0, 580.0),
+            View::Settings => (880.0, 500.0),
+            View::Welcome => (880.0, 580.0),
         }
     }
 }
@@ -94,6 +94,8 @@ struct AppState {
     locale_ru: bool,
     should_exit: bool,
     shut_down: bool,
+    current_size: (f32, f32),
+    welcome_gif: String,
 }
 
 impl AppState {
@@ -123,6 +125,29 @@ impl AppState {
     fn hide_window(&mut self) {
         self.window.set_visible(false);
         self.visible = false;
+    }
+
+    /// Clips the window to the same rounded shapes as the original WPF app:
+    /// 39px for the flyout, 32px for the settings and welcome windows.
+    fn apply_window_region(&self) {
+        let scale = self.window.scale_factor();
+        let radius = match self.view {
+            View::Flyout => 39.0,
+            View::Settings | View::Welcome => 32.0,
+        };
+        sys::set_rounded_region(
+            self.window.hwnd(),
+            (radius * scale).round() as i32,
+        );
+    }
+
+    /// Captures and blurs the desktop behind the window so the glass surfaces
+    /// show the real wallpaper, like AcrylicBackdropSurface in the C# version.
+    fn refresh_backdrop(&self) {
+        let scale = self.window.scale_factor();
+        if let Some(data) = sys::capture_backdrop_data_url(self.window.hwnd(), scale) {
+            self.send_ui(json!({"type": "backdrop", "data": data}));
+        }
     }
 
     fn position_window(&self, logical_width: f32, logical_height: f32) {
@@ -155,11 +180,14 @@ impl AppState {
         self.window.set_always_on_top(view == View::Flyout);
         self.window.set_inner_size(LogicalSize::new(width, height));
         self.position_window(width, height);
+        self.current_size = (width, height);
+        self.apply_window_region();
         self.window.set_visible(true);
         self.window.set_focus();
         self.visible = true;
         self.last_shown = Instant::now();
         self.push_state();
+        self.refresh_backdrop();
     }
 
     fn toggle_flyout(&mut self) {
@@ -235,7 +263,6 @@ impl AppState {
                 if !self.visible {
                     return;
                 }
-                let width = message.get("width").and_then(Value::as_f64).unwrap_or(360.0) as f32;
                 let height = message.get("height").and_then(Value::as_f64).unwrap_or(520.0) as f32;
                 let (width, height) = match self.view {
                     View::Flyout => {
@@ -246,12 +273,20 @@ impl AppState {
                             (((work.bottom - work.top) as f64 / scale) as f32 - 32.0).max(200.0);
                         (360.0, height.clamp(200.0, max_height.min(680.0)))
                     }
-                    View::Settings => (width.clamp(760.0, 1180.0), height.clamp(480.0, 880.0)),
-                    View::Welcome => (width.clamp(680.0, 960.0), height.clamp(500.0, 760.0)),
+                    View::Settings => (880.0, 500.0),
+                    View::Welcome => (880.0, 580.0),
                 };
+                if (width - self.current_size.0).abs() < 0.5
+                    && (height - self.current_size.1).abs() < 0.5
+                {
+                    return;
+                }
                 self.window
                     .set_inner_size(LogicalSize::new(width.round(), height.round()));
                 self.position_window(width.round(), height.round());
+                self.current_size = (width.round(), height.round());
+                self.apply_window_region();
+                self.refresh_backdrop();
             }
             "drag" => {
                 let _ = self.window.drag_window();
@@ -376,6 +411,13 @@ impl AppState {
             "ready" => {
                 self.send_ui(json!({"type": "view", "view": self.view.as_str()}));
                 self.push_state();
+                if !self.welcome_gif.is_empty() {
+                    self.send_ui(json!({
+                        "type": "asset",
+                        "id": "welcome-gif",
+                        "src": self.welcome_gif
+                    }));
+                }
             }
             _ => {}
         }
@@ -410,6 +452,7 @@ impl AppState {
     fn handle_hotkey(&mut self, id: u32) {
         match id {
             1 => self.toggle_flyout(),
+            5 => self.toggle_flyout(),
             2 => self.toggle_settings(),
             3 => {
                 let _ = self
@@ -515,6 +558,14 @@ fn main() {
         println!("EarTrumpet+ {}", env!("CARGO_PKG_VERSION"));
         return;
     }
+    if let Some(index) = args.iter().position(|a| a == "--loopback-selftest") {
+        let pid = args
+            .get(index + 1)
+            .and_then(|value| value.parse::<u32>().ok())
+            .unwrap_or_else(std::process::id);
+        audio::loopback_selftest(pid, 3);
+        return;
+    }
 
     let Some(_instance) = acquire_single_instance() else {
         notify_existing_instance();
@@ -554,8 +605,9 @@ fn main() {
 
     let ipc_proxy = proxy.clone();
     let mut web_context = wry::WebContext::new(Some(data_dir.join("webview2")));
+    let html = build_ui_html();
     let webview_builder = WebViewBuilder::new_with_web_context(&mut web_context)
-        .with_html(UI_HTML)
+        .with_html(html)
         .with_ipc_handler(move |request: wry::http::Request<String>| {
             let _ = ipc_proxy.send_event(UserEvent::Toast(format!(
                 "__ipc__{}",
@@ -611,6 +663,8 @@ fn main() {
         locale_ru,
         should_exit: false,
         shut_down: false,
+        current_size: (360.0, 520.0),
+        welcome_gif: asset_data_url("welcome.gif", "image/gif"),
     };
     if let Some(label) = hotkey_warning {
         eprintln!("eartrumpet: could not register hotkey {label}");
@@ -659,22 +713,46 @@ fn main() {
     });
 }
 
-fn locate_icon() -> Option<PathBuf> {
+fn locate_asset(name: &str) -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
-            candidates.push(dir.join("assets").join("app.ico"));
+            candidates.push(dir.join("assets").join(name));
             if let Some(parent) = dir.parent() {
-                candidates.push(parent.join("assets").join("app.ico"));
+                candidates.push(parent.join("assets").join(name));
             }
         }
     }
     candidates.push(
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("assets")
-            .join("app.ico"),
+            .join(name),
     );
     candidates.into_iter().find(|path| path.exists())
+}
+
+fn locate_icon() -> Option<PathBuf> {
+    locate_asset("app.ico")
+}
+
+fn asset_data_url(name: &str, mime: &str) -> String {
+    match locate_asset(name).and_then(|path| std::fs::read(path).ok()) {
+        Some(bytes) => format!(
+            "data:{mime};base64,{}",
+            base64::Engine::encode(&base64::engine::general_purpose::STANDARD, bytes)
+        ),
+        None => String::new(),
+    }
+}
+
+/// Fills the design tokens and the original EarTrumpet+ artwork (logo, the
+/// animated welcome preview) into the embedded HTML shell.
+fn build_ui_html() -> String {
+    let accent = sys::system_accent_hex();
+    let logo = asset_data_url("logo.png", "image/png");
+    UI_TEMPLATE
+        .replace("__ACCENT__", &accent)
+        .replace("__LOGO__", &logo)
 }
 
 fn show_error(message: &str) {

@@ -122,6 +122,7 @@ pub fn vk_name(vk: u32) -> String {
 #[serde(default)]
 pub struct Hotkeys {
     pub open_flyout: Hotkey,
+    pub open_mixer: Hotkey,
     pub open_settings: Hotkey,
     pub volume_up: Hotkey,
     pub volume_down: Hotkey,
