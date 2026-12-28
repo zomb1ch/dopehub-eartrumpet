@@ -1,0 +1,59 @@
+name: Release module
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Build EarTrumpet.exe
+        run: cargo build --locked --release
+
+      - name: Stage module binaries
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force bin | Out-Null
+          Copy-Item target\release\EarTrumpet.exe bin\EarTrumpet.exe -Force
+          $loader = Get-ChildItem target\release\build\webview2-com-sys -Recurse -Filter WebView2Loader.dll |
+            Where-Object { $_.Directory.Name -eq 'x64' } |
+            Sort-Object LastWriteTime -Descending |
+            Select-Object -First 1
+          if (-not $loader) { throw 'WebView2Loader.dll was not found in the build output' }
+          Copy-Item $loader.FullName bin\WebView2Loader.dll -Force
+
+      - name: Pack module
+        run: |
+          npm install --no-audit --no-fund
+          npm run pack
+          npm run verify
+
+      - name: Ensure tag matches module.json version
+        shell: pwsh
+        run: |
+          $m = Get-Content module.json -Raw | ConvertFrom-Json
+          $tag = $env:GITHUB_REF_NAME -replace '^v', ''
+          if ($tag -ne $m.version) { throw "Tag $tag does not match module.json version $($m.version)" }
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.dhmod
+            dist/SHA256SUMS.txt
+          generate_release_notes: true

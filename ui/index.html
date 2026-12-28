@@ -1,0 +1,1633 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EarTrumpet+</title>
+<style>
+  :root {
+    --accent: #ab8df6;
+    --accent-2: #8e6ce8;
+    --accent-3: #c3aeff;
+    --bg: #121218;
+    --card: #191822;
+    --text: #f4f2fb;
+    --muted: #9c99ae;
+    --line: rgba(255, 255, 255, 0.07);
+    --pill-h: 32px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+    font-size: 13px;
+    line-height: 1.35;
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: default;
+  }
+  button { font-family: inherit; }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.16); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.28); }
+
+  .view { display: none; height: 100vh; }
+  body[data-view="flyout"] #view-flyout { display: block; }
+  body[data-view="settings"] #view-settings { display: block; }
+  body[data-view="welcome"] #view-welcome { display: block; }
+
+  .card {
+    position: relative;
+    background:
+      radial-gradient(120% 80% at 0% 0%, rgba(171, 141, 246, 0.10), transparent 55%),
+      linear-gradient(165deg, #1d1c28 0%, #16151e 50%, #111117 100%);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    overflow: hidden;
+  }
+  .flyout-card {
+    width: 360px;
+    border-radius: 16px;
+    display: flex;
+    flex-direction: column;
+  }
+  .window-card {
+    width: 100%;
+    height: 100vh;
+    border-radius: 12px;
+    display: flex;
+    flex-direction: column;
+  }
+  .brand {
+    font-size: 15px;
+    font-weight: 650;
+    letter-spacing: 0.1px;
+    color: #f6f4fd;
+    white-space: nowrap;
+  }
+  .brand .plus { color: var(--accent); margin-left: 1px; font-weight: 750; }
+  .brand.small { font-size: 13.5px; }
+  .title-sep { color: var(--muted); margin: 0 6px; font-weight: 400; }
+  .win-title { color: #cfcbe0; font-weight: 500; font-size: 13px; }
+
+  .icon-btn {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    width: 30px; height: 30px;
+    flex: 0 0 30px;
+    display: inline-grid;
+    place-items: center;
+    border-radius: 10px;
+    cursor: pointer;
+    transition: background 0.14s ease, color 0.14s ease;
+    padding: 0;
+  }
+  .icon-btn:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+  .icon-btn:active { background: rgba(255, 255, 255, 0.13); }
+  .icon-btn svg { width: 17px; height: 17px; display: block; }
+  .close-btn:hover { background: #c42b3a; color: #fff; }
+  .icon-btn[hidden] { display: none; }
+
+  /* ----------------------------- flyout ----------------------------- */
+  .fly-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 11px 10px 2px 16px;
+  }
+  .head-actions { display: flex; gap: 2px; align-items: center; }
+  .head-actions .q {
+    font-size: 13px; font-weight: 600; color: var(--muted);
+  }
+
+  .device-block { padding: 2px 14px 7px 14px; }
+  .device-name {
+    display: block;
+    font-size: 13px;
+    font-weight: 550;
+    color: #e6e3f3;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding: 4px 10px;
+    margin: 0 8px;
+    border-radius: 9px;
+    cursor: pointer;
+    transition: background 0.14s;
+  }
+  .device-name:hover { background: rgba(255, 255, 255, 0.06); }
+  .device-control-row { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+  .pill-host { flex: 1; min-width: 0; }
+  .mute-btn svg { width: 18px; height: 18px; }
+  .mute-btn.is-muted { color: var(--accent-3); }
+
+  .pill {
+    position: relative;
+    height: var(--pill-h);
+    width: 100%;
+    border-radius: calc(var(--pill-h) / 2);
+    background: rgba(255, 255, 255, 0.075);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.38), inset 0 0 0 1px rgba(255, 255, 255, 0.03);
+    cursor: pointer;
+    touch-action: none;
+    overflow: hidden;
+    transition: background 0.14s;
+  }
+  .pill:hover { background: rgba(255, 255, 255, 0.10); }
+  .pill.big { --pill-h: 36px; }
+  .pill-fill {
+    position: absolute;
+    left: 0; top: 0; bottom: 0;
+    width: max(var(--pill-h), calc(var(--p, 0) * 1%));
+    border-radius: var(--pill-h);
+    background: linear-gradient(90deg, #8264e0 0%, #a487f4 60%, #c3aeff 100%);
+    box-shadow: 0 0 14px rgba(171, 141, 246, 0.25);
+    transition: opacity 0.16s ease, width 0.06s linear;
+    pointer-events: none;
+  }
+  .pill.empty .pill-fill { opacity: 0; }
+  .pill.muted .pill-fill { opacity: 0.22; box-shadow: none; }
+  .pill-peak {
+    position: absolute;
+    left: 0; top: 0; bottom: 0;
+    width: calc(var(--peak, 0) * 1%);
+    min-width: 0;
+    border: 1.5px solid rgba(255, 255, 255, 0.9);
+    border-radius: var(--pill-h);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.18s ease;
+  }
+  .pill.has-peak .pill-peak { opacity: 0.55; }
+  .pill-text {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.2px;
+    color: #fff;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+    pointer-events: none;
+    font-variant-numeric: tabular-nums;
+  }
+  .pill.big .pill-text { font-size: 13.5px; }
+  .pill.muted .pill-text { color: rgba(255, 255, 255, 0.55); }
+
+  .app-list {
+    padding: 2px 8px 4px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    max-height: 392px;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .app-list:empty::after {
+    content: attr(data-empty);
+    display: block;
+    padding: 26px 14px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 12.5px;
+  }
+  .app-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 5px 8px;
+    border-radius: 12px;
+    transition: background 0.12s;
+  }
+  .app-row:hover { background: rgba(255, 255, 255, 0.045); }
+  .app-row.selected {
+    background: rgba(171, 141, 246, 0.12);
+    box-shadow: inset 0 0 0 1px rgba(171, 141, 246, 0.24);
+  }
+  .app-icon {
+    width: 28px; height: 28px;
+    flex: 0 0 28px;
+    border-radius: 7px;
+    display: grid; place-items: center;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.07);
+    color: var(--accent-3);
+    font-size: 12px;
+    font-weight: 650;
+  }
+  .app-icon img { width: 24px; height: 24px; object-fit: contain; display: block; }
+  .app-icon svg { width: 17px; height: 17px; }
+  .app-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; }
+  .app-name {
+    flex: 0 0 104px;
+    width: 104px;
+    font-size: 13px;
+    color: #eceaf5;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .app-row.muted .app-name { color: var(--muted); }
+  .app-main .pill { flex: 1 1 auto; }
+
+  .empty {
+    padding: 26px 22px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .footer-nav {
+    display: flex; align-items: center; justify-content: center;
+    gap: 6px;
+    padding: 2px 12px 9px;
+  }
+  .footer-nav .nav { font-size: 19px; line-height: 1; color: #bcb8cf; }
+  .device-caption {
+    min-width: 170px;
+    max-width: 240px;
+    text-align: center;
+    font-size: 11.5px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding: 0 4px;
+  }
+
+  .ctx-menu {
+    display: none;
+    position: absolute;
+    z-index: 40;
+    min-width: 190px;
+    padding: 5px;
+    background: #211f2c;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 11px;
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.55);
+  }
+  .ctx-menu.show { display: block; }
+  .ctx-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    padding: 7px 10px;
+    border-radius: 7px;
+    font-size: 12.5px;
+    color: #eceaf5;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .ctx-item:hover { background: rgba(255, 255, 255, 0.08); }
+  .ctx-item .check { color: var(--accent); font-weight: 700; }
+  .ctx-sep { height: 1px; margin: 4px 6px; background: rgba(255, 255, 255, 0.08); }
+
+  .toast {
+    position: absolute;
+    left: 50%;
+    bottom: 14px;
+    transform: translate(-50%, 8px);
+    max-width: 88%;
+    padding: 8px 14px;
+    background: rgba(32, 30, 44, 0.97);
+    border: 1px solid rgba(255, 255, 255, 0.13);
+    border-radius: 10px;
+    font-size: 12.5px;
+    text-align: center;
+    color: #f0edfb;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.18s ease, transform 0.18s ease;
+    z-index: 50;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  /* ----------------------------- settings ----------------------------- */
+  .titlebar {
+    flex: 0 0 40px;
+    height: 40px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 8px 0 16px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  }
+  .settings-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+    padding: 14px 16px 10px;
+  }
+  .pane {
+    min-height: 0;
+    overflow-y: auto;
+    padding: 15px 15px 12px;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.055);
+  }
+  .pane-title { font-size: 15px; font-weight: 650; letter-spacing: 0.1px; }
+  .pane-hint { margin: 4px 0 12px; font-size: 12px; color: var(--muted); line-height: 1.42; }
+  .pane-hint.small { margin: 2px 0 6px; font-size: 11.5px; }
+  .sub-title { margin: 12px 0 0; font-size: 12.5px; font-weight: 650; color: #cfcbe2; }
+
+  .hotkey-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.055);
+  }
+  .hotkey-row:last-child { border-bottom: 0; }
+  .hotkey-label { font-size: 12.5px; color: #ddd9ee; line-height: 1.32; }
+  .hotkey-field {
+    appearance: none;
+    flex: 0 0 auto;
+    min-width: 118px;
+    max-width: 190px;
+    height: 30px;
+    padding: 0 10px;
+    border-radius: 9px;
+    border: 1px solid rgba(255, 255, 255, 0.13);
+    background: rgba(255, 255, 255, 0.05);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 550;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: border-color 0.14s, background 0.14s, color 0.14s;
+  }
+  .hotkey-field:hover { border-color: rgba(171, 141, 246, 0.55); background: rgba(171, 141, 246, 0.08); }
+  .hotkey-field.empty { color: var(--muted); font-weight: 450; }
+  .hotkey-field.capturing {
+    border-color: var(--accent);
+    background: rgba(171, 141, 246, 0.18);
+    color: #fff;
+  }
+
+  .process-list { display: flex; flex-direction: column; gap: 1px; }
+  .process-row {
+    display: flex; align-items: center; gap: 9px;
+    padding: 6px 6px;
+    border-radius: 9px;
+    transition: background 0.12s;
+  }
+  .process-row:hover { background: rgba(255, 255, 255, 0.045); }
+  .process-icon {
+    width: 26px; height: 26px; flex: 0 0 26px;
+    border-radius: 7px;
+    display: grid; place-items: center;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.07);
+    color: var(--accent-3);
+    font-size: 11.5px; font-weight: 650;
+  }
+  .process-icon img { width: 22px; height: 22px; object-fit: contain; }
+  .process-info { flex: 1; min-width: 0; }
+  .process-name { font-size: 12.5px; color: #eceaf5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .process-exe { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pill-btn {
+    appearance: none;
+    flex: 0 0 auto;
+    height: 26px;
+    padding: 0 12px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.13);
+    background: rgba(255, 255, 255, 0.055);
+    color: #eceaf5;
+    font-size: 11.5px;
+    font-weight: 550;
+    cursor: pointer;
+    transition: background 0.14s, border-color 0.14s, color 0.14s;
+  }
+  .pill-btn:hover { background: var(--accent-2); border-color: var(--accent-2); color: #fff; }
+  .empty-note { padding: 8px 4px; font-size: 12px; color: var(--muted); }
+  .empty-note[hidden] { display: none; }
+
+  .settings-footer {
+    flex: 0 0 auto;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 6px 18px 11px;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .link-btn {
+    appearance: none; border: 0; background: none;
+    color: var(--accent); cursor: pointer;
+    font-size: 11.5px; padding: 3px 5px; border-radius: 6px;
+  }
+  .link-btn:hover { background: rgba(171, 141, 246, 0.12); color: var(--accent-3); }
+
+  /* ----------------------------- welcome ----------------------------- */
+  .welcome-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    gap: 22px;
+    padding: 10px 22px 20px;
+  }
+  .welcome-preview {
+    flex: 0 0 292px;
+    width: 292px;
+    border-radius: 18px;
+    background:
+      radial-gradient(95% 70% at 22% 8%, rgba(171, 141, 246, 0.38), transparent 58%),
+      linear-gradient(160deg, #262339 0%, #16151f 60%, #101016 100%);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 18px 40px rgba(0, 0, 0, 0.35);
+    padding: 20px 18px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 11px;
+    overflow: hidden;
+    position: relative;
+  }
+  .welcome-preview::before {
+    content: "";
+    position: absolute;
+    inset: -40% -30% auto -30%;
+    height: 70%;
+    background: radial-gradient(closest-side, rgba(195, 174, 255, 0.22), transparent);
+    pointer-events: none;
+  }
+  .demo-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+  .demo-brand { font-size: 13px; font-weight: 650; color: #f6f4fd; }
+  .demo-brand span { color: var(--accent); }
+  .demo-dots { display: flex; gap: 4px; }
+  .demo-dots i { width: 5px; height: 5px; border-radius: 50%; background: rgba(255, 255, 255, 0.25); display: block; }
+  .demo-device { text-align: center; font-size: 11.5px; color: #ddd9ee; margin-bottom: 2px; }
+  .demo-row { display: flex; align-items: center; gap: 9px; }
+  .demo-ico {
+    width: 26px; height: 26px; flex: 0 0 26px; border-radius: 7px;
+    background: rgba(255, 255, 255, 0.12);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  }
+  .demo-row:nth-child(3) .demo-ico { background: #d97855; opacity: 0.85; }
+  .demo-row:nth-child(4) .demo-ico { background: #5d8fd8; opacity: 0.85; }
+  .demo-row:nth-child(5) .demo-ico { background: #65b37c; opacity: 0.85; }
+  .demo-row:nth-child(6) .demo-ico { background: #c9a94f; opacity: 0.85; }
+  .demo-pill {
+    flex: 1; height: 26px; border-radius: 13px;
+    background: rgba(255, 255, 255, 0.075);
+    position: relative; overflow: hidden;
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.3);
+  }
+  .demo-fill {
+    position: absolute; left: 0; top: 0; bottom: 0;
+    width: 40%;
+    border-radius: 13px;
+    background: linear-gradient(90deg, #8264e0, #b79bff);
+    animation: demoFill 3.4s ease-in-out infinite alternate;
+  }
+  .demo-pill.big { height: 32px; border-radius: 16px; margin-bottom: 4px; }
+  .demo-pill.big .demo-fill { border-radius: 16px; animation-duration: 4.2s; }
+  .demo-row:nth-child(4) .demo-fill { animation-duration: 2.8s; animation-delay: -0.6s; }
+  .demo-row:nth-child(5) .demo-fill { animation-duration: 3.9s; animation-delay: -1.4s; }
+  .demo-row:nth-child(6) .demo-fill { animation-duration: 3.1s; animation-delay: -2.1s; }
+  @keyframes demoFill { 0% { width: 22%; } 100% { width: 78%; } }
+
+  .welcome-text { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-y: auto; padding-right: 4px; }
+  .welcome-title { font-size: 22px; font-weight: 700; letter-spacing: -0.25px; line-height: 1.2; margin-top: 6px; }
+  .welcome-sub { margin-top: 12px; font-size: 14px; font-weight: 650; color: var(--accent-3); }
+  .welcome-hint { margin: 4px 0 10px; font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+  .guide-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 9px; }
+  .guide-item { display: flex; gap: 10px; align-items: flex-start; font-size: 12.5px; line-height: 1.42; color: #dedaef; }
+  .guide-num {
+    flex: 0 0 22px; height: 22px; margin-top: 1px;
+    border-radius: 50%;
+    background: rgba(171, 141, 246, 0.18);
+    color: var(--accent-3);
+    display: grid; place-items: center;
+    font-size: 11.5px; font-weight: 700;
+  }
+  .dash { color: var(--muted); }
+</style>
+</head>
+<body data-view="flyout">
+
+  <!-- ============================== FLYOUT ============================== -->
+  <section id="view-flyout" class="view">
+    <div class="card flyout-card" id="flyout-card">
+      <header class="fly-head">
+        <div class="brand">EarTrumpet<span class="plus">+</span></div>
+        <div class="head-actions">
+          <button class="icon-btn" id="btn-help" title="?">
+            <span class="q">?</span>
+          </button>
+          <button class="icon-btn" id="btn-settings" title="Settings">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3.1"></circle>
+              <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 8.96 4.6 1.7 1.7 0 0 0 10 3.04V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9.1a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51.87z"></path>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <div class="device-block" id="device-block">
+        <span class="device-name" id="device-name">—</span>
+        <div class="device-control-row">
+          <button class="icon-btn mute-btn" id="btn-device-mute" title="Mute">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M11 5 6.5 9H3v6h3.5L11 19z"></path>
+              <path d="M15.5 8.5a5 5 0 0 1 0 7"></path>
+              <path d="M18.2 6a8.5 8.5 0 0 1 0 12"></path>
+            </svg>
+          </button>
+          <div class="pill-host" id="device-pill-host"></div>
+        </div>
+      </div>
+
+      <div class="app-list" id="app-list"></div>
+      <div class="empty" id="no-devices" hidden></div>
+
+      <footer class="footer-nav" id="footer-nav">
+        <button class="icon-btn nav" id="btn-prev" title="Previous output">‹</button>
+        <div class="device-caption" id="device-caption"></div>
+        <button class="icon-btn nav" id="btn-next" title="Next output">›</button>
+      </footer>
+
+      <div class="toast" id="toast-flyout"></div>
+      <div class="ctx-menu" id="ctx-menu"></div>
+    </div>
+  </section>
+
+  <!-- ============================== SETTINGS ============================== -->
+  <section id="view-settings" class="view">
+    <div class="card window-card">
+      <header class="titlebar" data-drag="1">
+        <div class="brand small">EarTrumpet<span class="plus">+</span><span class="title-sep">—</span><span class="win-title" id="settings-title"></span></div>
+        <button class="icon-btn close-btn" id="settings-close" title="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+        </button>
+      </header>
+      <div class="settings-body">
+        <div class="pane" id="pane-hotkeys">
+          <div class="pane-title" id="hotkeys-title"></div>
+          <div class="pane-hint" id="hotkeys-hint"></div>
+          <div class="hotkey-list" id="hotkey-list"></div>
+        </div>
+        <div class="pane" id="pane-processes">
+          <div class="pane-title" id="processes-title"></div>
+          <div class="pane-hint" id="processes-hint"></div>
+          <div class="sub-title" id="active-title"></div>
+          <div class="pane-hint small" id="active-hint"></div>
+          <div class="process-list" id="active-list"></div>
+          <div class="empty-note" id="active-empty" hidden></div>
+          <div class="sub-title" id="hidden-title"></div>
+          <div class="pane-hint small" id="hidden-hint"></div>
+          <div class="process-list" id="hidden-list"></div>
+          <div class="empty-note" id="hidden-empty" hidden></div>
+        </div>
+      </div>
+      <footer class="settings-footer">
+        <span id="footer-app"></span>
+        <button class="link-btn" id="author-link"></button>
+      </footer>
+      <div class="toast" id="toast-settings"></div>
+    </div>
+  </section>
+
+  <!-- ============================== WELCOME ============================== -->
+  <section id="view-welcome" class="view">
+    <div class="card window-card welcome-card">
+      <header class="titlebar" data-drag="1">
+        <div class="brand small">EarTrumpet<span class="plus">+</span></div>
+        <button class="icon-btn close-btn" id="welcome-close" title="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+        </button>
+      </header>
+      <div class="welcome-body">
+        <div class="welcome-preview" aria-hidden="true">
+          <div class="demo-head">
+            <div class="demo-brand">EarTrumpet<span>+</span></div>
+            <div class="demo-dots"><i></i><i></i><i></i></div>
+          </div>
+          <div class="demo-device">Speakers (Realtek Audio)</div>
+          <div class="demo-pill big"><div class="demo-fill" style="animation-duration:4.4s"></div></div>
+          <div class="demo-row"><div class="demo-ico"></div><div class="demo-pill"><div class="demo-fill" style="animation-duration:3.3s"></div></div></div>
+          <div class="demo-row"><div class="demo-ico"></div><div class="demo-pill"><div class="demo-fill" style="animation-duration:2.7s;animation-delay:-0.7s"></div></div></div>
+          <div class="demo-row"><div class="demo-ico"></div><div class="demo-pill"><div class="demo-fill" style="animation-duration:3.8s;animation-delay:-1.5s"></div></div></div>
+          <div class="demo-row"><div class="demo-ico"></div><div class="demo-pill"><div class="demo-fill" style="animation-duration:3.0s;animation-delay:-2.2s"></div></div></div>
+        </div>
+        <div class="welcome-text">
+          <div class="welcome-title" id="welcome-title"></div>
+          <div class="welcome-sub" id="welcome-guide-title"></div>
+          <div class="welcome-hint" id="welcome-guide-hint"></div>
+          <ol class="guide-list" id="guide-list"></ol>
+        </div>
+      </div>
+      <div class="toast" id="toast-welcome"></div>
+    </div>
+  </section>
+
+<script>
+(function () {
+  "use strict";
+
+  // ------------------------------------------------------------------ i18n
+  const I18N = {
+    ru: {
+      settingsTitle: "Параметры EarTrumpet+",
+      hotkeysTitle: "Сочетания клавиш",
+      hotkeysHint: "Нажмите на поле, чтобы задать сочетание клавиш. Backspace — очистить.",
+      hkOpenFlyout: "Открыть всплывающее окно EarTrumpet+",
+      hkOpenSettings: "Открыть параметры",
+      hkVolumeUp: "Увеличить громкость для всех устройств",
+      hkVolumeDown: "Уменьшить громкость для всех устройств",
+      hkPress: "Нажмите сочетание…",
+      hkEmpty: "Не задано",
+      hkError: "Не удалось назначить сочетание клавиш",
+      processesTitle: "Видимость процессов",
+      processesHint: "Скрывайте выбранные приложения из списка громкости. Скрытые процессы можно вернуть здесь в любой момент.",
+      activeTitle: "Активные процессы",
+      activeHint: "Нажмите «Скрыть», чтобы убрать процесс из списка громкости.",
+      hiddenTitle: "Скрытые процессы",
+      hiddenHint: "Нажмите «Показать», чтобы вернуть процесс в список громкости.",
+      activeEmpty: "Нет активных процессов",
+      hiddenEmpty: "Нет скрытых процессов",
+      hide: "Скрыть",
+      show: "Показать",
+      close: "Закрыть",
+      systemSounds: "Системные звуки",
+      mute: "Выключить звук",
+      unmute: "Включить звук",
+      noDevices: "Похоже, у вас нет ни одного устройства воспроизведения.",
+      noApps: "Нет активных приложений",
+      deviceOf: "Устройство {i} из {n}",
+      switchDeviceHint: "Клик по левой или правой половине названия переключает аудиовыход",
+      previousOutput: "Предыдущее устройство",
+      nextOutput: "Следующее устройство",
+      ctxReset: "Сбросить на 100%",
+      ctxBoost: "Усиление",
+      ctxNormal: "Обычная громкость (100%)",
+      ctxHideApp: "Скрыть приложение",
+      ctxShowHidden: "Показать скрытые процессы",
+      welcomeTitle: "Добро пожаловать в EarTrumpet+",
+      welcomeGuideTitle: "Управление звуком в списке",
+      welcomeGuideHint: "Список громкости — это и есть пульт. Вот что умеют строки и ползунки:",
+      guide: [
+        "Тяните ползунок или кликните по нему, чтобы задать громкость.",
+        "Колесо мыши над строкой меняет громкость на 1% (для приложений — до 500%).",
+        "Правая кнопка по ползунку выключает или включает звук; по строке — дополнительные параметры.",
+        "Средняя кнопка мыши сбрасывает громкость на 100%.",
+        "Для выбранной строки: ←/→ или −/+ меняют громкость, M или . выключает звук, пробел открывает дополнительные параметры.",
+        "Стрелки внизу переключают аудиовыход; клик по левой или правой половине названия делает то же самое."
+      ],
+      footer: "EarTrumpet+ {v}",
+      author: "zomb1ch  ·  GitHub",
+      help: "Как пользоваться",
+      settings: "Параметры"
+    },
+    en: {
+      settingsTitle: "EarTrumpet+ settings",
+      hotkeysTitle: "Hotkeys",
+      hotkeysHint: "Click a field and press a key combination. Backspace clears it.",
+      hkOpenFlyout: "Open the EarTrumpet+ flyout",
+      hkOpenSettings: "Open settings",
+      hkVolumeUp: "Turn volume up for all devices",
+      hkVolumeDown: "Turn volume down for all devices",
+      hkPress: "Press keys…",
+      hkEmpty: "Not set",
+      hkError: "Could not register the hotkey",
+      processesTitle: "Process visibility",
+      processesHint: "Hide selected apps from the volume list. Hidden processes can be restored here at any time.",
+      activeTitle: "Active processes",
+      activeHint: "Click Hide to remove a process from the volume list.",
+      hiddenTitle: "Hidden processes",
+      hiddenHint: "Click Show to bring a process back to the volume list.",
+      activeEmpty: "No active processes",
+      hiddenEmpty: "No hidden processes",
+      hide: "Hide",
+      show: "Show",
+      close: "Close",
+      systemSounds: "System sounds",
+      mute: "Mute",
+      unmute: "Unmute",
+      noDevices: "It looks like you have no playback devices.",
+      noApps: "No active applications",
+      deviceOf: "Device {i} of {n}",
+      switchDeviceHint: "Click the left or right half of the name to switch audio output",
+      previousOutput: "Previous output",
+      nextOutput: "Next output",
+      ctxReset: "Reset to 100%",
+      ctxBoost: "Boost",
+      ctxNormal: "Normal volume (100%)",
+      ctxHideApp: "Hide this application",
+      ctxShowHidden: "Show hidden processes",
+      welcomeTitle: "Welcome to EarTrumpet+",
+      welcomeGuideTitle: "Sound control in the list",
+      welcomeGuideHint: "The volume list is the remote control. Here is what rows and sliders can do:",
+      guide: [
+        "Drag the slider or click it to set the volume.",
+        "The mouse wheel over a row changes the volume by 1% (apps can go up to 500%).",
+        "Right-click the slider to mute or unmute; right-click the row for more options.",
+        "Middle-click resets the volume to 100%.",
+        "For the selected row: ←/→ or −/+ change volume, M or . mutes, Space opens more options.",
+        "The arrows at the bottom switch audio outputs; clicking the left or right half of the output name does the same."
+      ],
+      footer: "EarTrumpet+ {v}",
+      author: "zomb1ch  ·  GitHub",
+      help: "How to use",
+      settings: "Settings"
+    }
+  };
+
+  const SVG = {
+    speaker: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6.5 9H3v6h3.5L11 19z"></path><path d="M15.5 8.5a5 5 0 0 1 0 7"></path><path d="M18.2 6a8.5 8.5 0 0 1 0 12"></path></svg>',
+    speakerMuted: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6.5 9H3v6h3.5L11 19z"></path><path d="M16 9.5l5 5M21 9.5l-5 5"></path></svg>',
+    speakerSmall: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6.5 9H3v6h3.5L11 19z"></path><path d="M15.5 8.5a5 5 0 0 1 0 7"></path></svg>'
+  };
+
+  // ------------------------------------------------------------- app state
+  let state = null;
+  let locale = "ru";
+  let currentView = "flyout";
+  let selectedId = null;
+  let hotkeyCapture = null;
+  let localOverrides = new Map(); // key -> { volume?, muted?, at }
+  let drag = null;
+  let lastStateAt = 0;
+  let lastSentHeight = 0;
+  let ctxTarget = null;
+
+  const $ = (sel, root) => (root || document).querySelector(sel);
+  const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+  const t = (key) => (I18N[locale] && I18N[locale][key] !== undefined ? I18N[locale][key] : (I18N.en[key] !== undefined ? I18N.en[key] : key));
+  const ipc = (msg) => window.ipc.postMessage(JSON.stringify(msg));
+  const now = () => performance.now();
+
+  function el(tag, cls, html) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (html !== undefined) e.innerHTML = html;
+    return e;
+  }
+
+  function sendVolume(kind, id, vol) {
+    const key = kind === "device" ? "device" : "app:" + id;
+    setOverride(key, { volume: vol });
+    if (kind === "device") ipc({ cmd: "setDeviceVolume", volume: vol });
+    else ipc({ cmd: "setAppVolume", id: id, volume: vol });
+    paintVolume(key);
+  }
+
+  function setOverride(key, patch) {
+    const prev = localOverrides.get(key) || {};
+    localOverrides.set(key, Object.assign({}, prev, patch, { at: now() }));
+  }
+
+  function effectiveVolume(key, base) {
+    const o = localOverrides.get(key);
+    if (!o || o.volume === undefined) return base;
+    if (drag && drag.key === key) return o.volume;
+    if (now() - o.at < 650) return o.volume;
+    return base;
+  }
+
+  function effectiveMuted(key, base) {
+    const o = localOverrides.get(key);
+    if (!o || o.muted === undefined) return base;
+    if (now() - o.at < 650) return o.muted;
+    return base;
+  }
+
+  // --------------------------------------------------------------- hotkeys
+  const VK_NAMES = {
+    8: "Backspace", 9: "Tab", 13: "Enter", 19: "Pause", 20: "CapsLock", 27: "Esc", 32: "Space",
+    33: "PageUp", 34: "PageDown", 35: "End", 36: "Home", 37: "←", 38: "↑", 39: "→", 40: "↓",
+    44: "PrintScreen", 45: "Insert", 46: "Delete", 91: "Win", 92: "RWin", 93: "Menu",
+    106: "Num *", 107: "Num +", 109: "Num -", 110: "Num .", 111: "Num /", 144: "NumLock",
+    145: "ScrollLock", 186: ";", 187: "=", 188: ",", 189: "-", 190: ".", 191: "/", 192: "`",
+    219: "[", 220: "\\", 221: "]", 222: "'"
+  };
+
+  function vkName(vk) {
+    if (vk >= 48 && vk <= 57) return String.fromCharCode(vk);
+    if (vk >= 65 && vk <= 90) return String.fromCharCode(vk);
+    if (vk >= 112 && vk <= 135) return "F" + (vk - 111);
+    if (vk >= 96 && vk <= 105) return "Num " + (vk - 96);
+    if (vk >= 160 && vk <= 165) return ["LShift", "RShift", "LCtrl", "RCtrl", "LAlt", "RAlt"][vk - 160];
+    return VK_NAMES[vk] || ("VK " + vk.toString(16).toUpperCase());
+  }
+
+  function hotkeyLabel(hk) {
+    if (!hk || !hk.vk) return "";
+    const parts = [];
+    if (hk.ctrl) parts.push("Ctrl");
+    if (hk.alt) parts.push("Alt");
+    if (hk.shift) parts.push("Shift");
+    if (hk.win) parts.push("Win");
+    parts.push(vkName(hk.vk));
+    return parts.join(" + ");
+  }
+
+  function codeToVk(code) {
+    if (/^Key[A-Z]$/.test(code)) return code.charCodeAt(3);
+    if (/^Digit[0-9]$/.test(code)) return code.charCodeAt(5);
+    if (/^Numpad[0-9]$/.test(code)) return 96 + Number(code.slice(6));
+    if (/^F([1-9]|1[0-9]|2[0-4])$/.test(code)) return 111 + Number(code.slice(1));
+    const map = {
+      Backspace: 8, Tab: 9, Enter: 13, NumpadEnter: 13, Pause: 19, CapsLock: 20, Escape: 27,
+      Space: 32, PageUp: 33, PageDown: 34, End: 35, Home: 36, ArrowLeft: 37, ArrowUp: 38,
+      ArrowRight: 39, ArrowDown: 40, PrintScreen: 44, Insert: 45, Delete: 46, MetaLeft: 91,
+      MetaRight: 92, ContextMenu: 93, NumpadMultiply: 106, NumpadAdd: 107, NumpadSubtract: 109,
+      NumpadDecimal: 110, NumpadDivide: 111, NumLock: 144, ScrollLock: 145, Semicolon: 186,
+      Equal: 187, Comma: 188, Minus: 189, Period: 190, Slash: 191, Backquote: 192,
+      BracketLeft: 219, Backslash: 220, BracketRight: 221, Quote: 222
+    };
+    return map[code] || 0;
+  }
+
+  // ------------------------------------------------------------ pill slider
+  function sliderPercent(app, volume) {
+    if (!app.can_boost) return Math.max(0, Math.min(100, volume));
+    if (volume <= 100) return volume * 0.75;
+    return 75 + ((volume - 100) / 400) * 25;
+  }
+
+  function percentToAppVolume(pct, canBoost) {
+    if (!canBoost) return Math.round(Math.max(0, Math.min(100, pct)));
+    if (pct <= 75) return Math.round((pct / 75) * 100);
+    return Math.min(500, 100 + Math.round(((pct - 75) / 25) * 400));
+  }
+
+  function appPeakFraction(app, volume) {
+    const sliderFrac = sliderPercent(app, volume) / 100;
+    if (sliderFrac <= 0.001) return 0;
+    if (app.boosted) return Math.max(0, Math.min(1, (app.peak || 0) / sliderFrac));
+    if (app.can_boost) return Math.max(0, Math.min(1, (app.peak || 0) * (100 / 75)));
+    return Math.max(0, Math.min(1, app.peak || 0));
+  }
+
+  function makePill(kind, id, big) {
+    const pill = el("div", "pill" + (big ? " big" : ""));
+    pill.dataset.kind = kind;
+    pill.dataset.id = id;
+    pill.innerHTML = '<div class="pill-peak"></div><div class="pill-fill"></div><span class="pill-text"></span>';
+    pill.addEventListener("pointerdown", onPillDown);
+    pill.addEventListener("pointermove", onPillMove);
+    pill.addEventListener("pointerup", onPillUp);
+    pill.addEventListener("pointercancel", onPillUp);
+    pill.addEventListener("contextmenu", onPillContext);
+    pill.addEventListener("wheel", onPillWheel, { passive: false });
+    pill.addEventListener("click", (e) => e.stopPropagation());
+    return pill;
+  }
+
+  function pillPercentFromEvent(pill, clientX) {
+    const rect = pill.getBoundingClientRect();
+    return Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100));
+  }
+
+  function onPillDown(e) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    closeContextMenu();
+    const pill = e.currentTarget;
+    const kind = pill.dataset.kind;
+    const id = pill.dataset.id;
+    drag = { kind, id, key: kind === "device" ? "device" : "app:" + id, pill, pointerId: e.pointerId };
+    try { pill.setPointerCapture(e.pointerId); } catch (_) {}
+    selectRow(kind === "device" ? "device" : "app:" + id);
+    applyPillDrag(e);
+  }
+
+  function onPillMove(e) {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    applyPillDrag(e);
+  }
+
+  function applyPillDrag(e) {
+    const pct = pillPercentFromEvent(drag.pill, e.clientX);
+    if (drag.kind === "device") {
+      sendVolume("device", "", Math.round(pct));
+    } else {
+      const app = state && state.apps ? state.apps.find((a) => a.id === drag.id) : null;
+      const canBoost = app ? app.can_boost : false;
+      sendVolume("app", drag.id, percentToAppVolume(pct, canBoost));
+    }
+  }
+
+  function onPillUp(e) {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    try { drag.pill.releasePointerCapture(e.pointerId); } catch (_) {}
+    drag = null;
+  }
+
+  function onPillContext(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    const pill = e.currentTarget;
+    if (pill.dataset.kind === "device") toggleDeviceMute();
+    else toggleAppMute(pill.dataset.id);
+  }
+
+  function onPillWheel(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    const pill = e.currentTarget;
+    const step = e.deltaY < 0 ? 1 : -1;
+    if (pill.dataset.kind === "device") {
+      const device = defaultDevice();
+      if (!device) return;
+      const cur = effectiveVolume("device", device.volume);
+      sendVolume("device", "", Math.max(0, Math.min(100, cur + step * 2)));
+    } else {
+      const app = findApp(pill.dataset.id);
+      if (!app) return;
+      const cur = effectiveVolume("app:" + app.id, app.volume);
+      const max = app.can_boost ? 500 : 100;
+      const next = Math.max(0, Math.min(max, cur + step));
+      sendVolume("app", app.id, next);
+      if (next > 100 && app.can_boost) setOverride("app:" + app.id, { muted: false });
+    }
+  }
+
+  function paintVolume(key) {
+    let obj = null, pill = null;
+    if (key === "device") {
+      const device = defaultDevice();
+      if (!device || !fly.devicePill) return;
+      const volume = effectiveVolume("device", device.volume);
+      const muted = effectiveMuted("device", device.muted);
+      paintPill(fly.devicePill, volume, muted, appPeakFraction({ can_boost: false, boosted: false, peak: device.peak }, volume));
+      const btn = $("#btn-device-mute");
+      if (btn) {
+        btn.classList.toggle("is-muted", muted);
+        btn.innerHTML = muted ? SVG.speakerMuted : SVG.speaker;
+        btn.title = muted ? t("unmute") : t("mute");
+      }
+      return;
+    }
+    if (!state) return;
+    const app = state.apps.find((a) => "app:" + a.id === key);
+    if (!app) return;
+    obj = fly.rows.get(app.id);
+    if (!obj) return;
+    const volume = effectiveVolume(key, app.volume);
+    const muted = effectiveMuted(key, app.muted);
+    paintPill(obj.pill, volume, muted, appPeakFraction(app, volume), app);
+    obj.row.classList.toggle("muted", muted);
+    obj.nameEl.classList.toggle("muted", muted);
+  }
+
+  function paintPill(pill, volume, muted, peakFraction, app) {
+    const pct = app ? sliderPercent(app, volume) : Math.max(0, Math.min(100, volume));
+    pill.style.setProperty("--p", pct.toFixed(2));
+    pill.classList.toggle("empty", pct <= 0.01);
+    pill.classList.toggle("muted", !!muted);
+    const text = pill.querySelector(".pill-text");
+    if (text) text.textContent = Math.round(volume) + "%";
+    peakTargets.set(app ? "app:" + app.id : "device", Math.max(0, Math.min(1, peakFraction || 0)));
+  }
+
+  // peak animation ------------------------------------------------------
+  const peakTargets = new Map();
+  const peakShown = new Map();
+
+  function animatePeaks() {
+    for (const [key, target] of peakTargets) {
+      let shown = peakShown.get(key) || 0;
+      const fresh = now() - lastStateAt < 900 || (drag && drag.key === key);
+      const goal = fresh ? target : 0;
+      if (goal > shown) shown = goal;
+      else shown = shown * 0.88 + goal * 0.12;
+      if (shown < 0.004) shown = 0;
+      peakShown.set(key, shown);
+      let pill = null;
+      if (key === "device") pill = fly.devicePill;
+      else if (fly.rows.has(key.slice(4))) pill = fly.rows.get(key.slice(4)).pill;
+      if (!pill) continue;
+      let pct = shown * 100;
+      if (key !== "device") {
+        const app = findApp(key.slice(4));
+        if (app && app.boosted) pct = shown * 100;
+      }
+      pill.style.setProperty("--peak", pct.toFixed(1));
+      pill.classList.toggle("has-peak", shown > 0.012);
+    }
+    requestAnimationFrame(animatePeaks);
+  }
+
+  // ------------------------------------------------------------- flyout UI
+  const fly = { devicePill: null, rows: new Map() };
+
+  function findApp(id) {
+    return state && state.apps ? state.apps.find((a) => a.id === id) : null;
+  }
+
+  function defaultDevice() {
+    if (!state || !state.devices || !state.devices.length) return null;
+    return state.devices.find((d) => d.is_default) || state.devices[0];
+  }
+
+  function ensureFlyoutStatic() {
+    if (fly.devicePill) return;
+    fly.devicePill = makePill("device", "", true);
+    $("#device-pill-host").appendChild(fly.devicePill);
+  }
+
+  function toggleDeviceMute() {
+    const device = defaultDevice();
+    if (!device) return;
+    const muted = !effectiveMuted("device", device.muted);
+    setOverride("device", { muted });
+    ipc({ cmd: "setDeviceMute", muted });
+    paintVolume("device");
+  }
+
+  function toggleAppMute(id) {
+    const app = findApp(id);
+    if (!app) return;
+    const muted = !effectiveMuted("app:" + app.id, app.muted);
+    setOverride("app:" + app.id, { muted });
+    if (!muted && app.boosted && app.volume > 100) {
+      // unmuting a boosted app must not drop the boost
+    }
+    ipc({ cmd: "setAppMute", id: app.id, muted });
+    if (state) state.apps = state.apps.map((a) => (a.id === app.id ? Object.assign({}, a, { muted }) : a));
+    paintVolume("app:" + app.id);
+  }
+
+  function setAppVolumeById(id, volume) {
+    const app = findApp(id);
+    if (!app) return;
+    const max = app.can_boost ? 500 : 100;
+    const next = Math.max(0, Math.min(max, Math.round(volume)));
+    const override = { volume: next };
+    if (next > (app.can_boost ? 100 : 0)) override.muted = false;
+    setOverride("app:" + id, override);
+    ipc({ cmd: "setAppVolume", id, volume: next });
+    paintVolume("app:" + id);
+  }
+
+  function setDeviceVolume(volume) {
+    const device = defaultDevice();
+    if (!device) return;
+    const next = Math.max(0, Math.min(100, Math.round(volume)));
+    setOverride("device", { volume: next, muted: false });
+    ipc({ cmd: "setDeviceVolume", volume: next });
+    paintVolume("device");
+  }
+
+  function selectRow(id) {
+    if (selectedId === id) return;
+    selectedId = id;
+    if (currentView === "flyout" && state) applySelection();
+  }
+
+  function applySelection() {
+    for (const [appId, o] of fly.rows) {
+      o.row.classList.toggle("selected", selectedId === "app:" + appId);
+    }
+  }
+
+  function renderFlyout() {
+    if (!state) return;
+    ensureFlyoutStatic();
+    const device = defaultDevice();
+    const hasDevices = state.devices && state.devices.length > 0;
+    $("#device-block").style.display = hasDevices ? "" : "none";
+    $("#app-list").style.display = hasDevices ? "" : "none";
+    $("#footer-nav").style.display = hasDevices ? "" : "none";
+    $("#no-devices").hidden = hasDevices;
+    $("#no-devices").textContent = t("noDevices");
+    $("#btn-help").title = t("help");
+    $("#btn-settings").title = t("settings");
+    $("#btn-prev").title = t("previousOutput");
+    $("#btn-next").title = t("nextOutput");
+    const list = $("#app-list");
+    list.dataset.empty = t("noApps");
+
+    if (device) {
+      $("#device-name").textContent = device.name;
+      $("#device-name").title = t("switchDeviceHint");
+      paintVolume("device");
+      const sorted = state.devices.slice().sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+      const idx = sorted.findIndex((d) => d.id === device.id);
+      $("#device-caption").textContent = state.devices.length > 1
+        ? t("deviceOf").replace("{i}", String(idx + 1)).replace("{n}", String(sorted.length)) + " · " + device.name
+        : device.name;
+      $("#btn-prev").hidden = state.devices.length < 2;
+      $("#btn-next").hidden = state.devices.length < 2;
+    }
+
+    const apps = hasDevices ? state.apps : [];
+    const sig = apps.map((a) => a.id).join("|");
+    if (list.dataset.sig !== sig) {
+      list.dataset.sig = sig;
+      list.innerHTML = "";
+      fly.rows.clear();
+      for (const app of apps) {
+        const row = el("div", "app-row");
+        row.dataset.id = app.id;
+        const iconEl = el("div", "app-icon");
+        const main = el("div", "app-main");
+        const nameEl = el("div", "app-name");
+        const pill = makePill("app", app.id, false);
+        main.append(nameEl, pill);
+        row.append(iconEl, main);
+        row.addEventListener("wheel", onRowWheel, { passive: false });
+        row.addEventListener("contextmenu", onRowContext);
+        row.addEventListener("pointerdown", () => selectRow("app:" + app.id));
+        row.addEventListener("auxclick", (e) => {
+          if (e.button === 1) {
+            e.preventDefault();
+            resetAppVolume(app.id);
+          }
+        });
+        list.appendChild(row);
+        fly.rows.set(app.id, { row, iconEl, nameEl, pill, iconSrc: null, iconKind: null });
+      }
+      const ids = ["device"].concat(apps.map((a) => "app:" + a.id));
+      if (!selectedId || ids.indexOf(selectedId) < 0) selectedId = ids.length > 1 ? ids[1] : "device";
+    }
+
+    for (const app of apps) {
+      const r = fly.rows.get(app.id);
+      if (!r) continue;
+      const displayName = app.is_system ? t("systemSounds") : (app.name || app.exe || "?");
+      if (r.nameEl.textContent !== displayName) r.nameEl.textContent = displayName;
+      r.nameEl.title = displayName;
+      if (app.is_system) {
+        if (r.iconKind !== "system") { r.iconEl.innerHTML = SVG.speakerSmall; r.iconKind = "system"; r.iconSrc = null; }
+      } else if (app.icon) {
+        if (r.iconSrc !== app.icon) {
+          r.iconEl.innerHTML = '<img alt="" src="' + app.icon + '">';
+          r.iconKind = "img"; r.iconSrc = app.icon;
+        }
+      } else {
+        const initial = (displayName.trim().charAt(0) || "?").toUpperCase();
+        if (r.iconKind !== "letter" || r.iconEl.textContent !== initial) {
+          r.iconEl.textContent = initial; r.iconKind = "letter"; r.iconSrc = null;
+        }
+      }
+      paintVolume("app:" + app.id);
+    }
+    applySelection();
+    scheduleFlyoutResize();
+  }
+
+  function scheduleFlyoutResize() {
+    requestAnimationFrame(() => {
+      if (currentView !== "flyout") return;
+      const card = $("#flyout-card");
+      if (!card) return;
+      const h = Math.ceil(card.getBoundingClientRect().height);
+      if (h > 0 && Math.abs(h - lastSentHeight) >= 1) {
+        lastSentHeight = h;
+        ipc({ cmd: "resize", width: 360, height: h });
+      }
+    });
+  }
+
+  function resetAppVolume(id) {
+    const app = findApp(id);
+    if (!app) return;
+    setAppVolumeById(id, 100);
+    if (app.muted) ipc({ cmd: "setAppMute", id, muted: false });
+  }
+
+  function onRowWheel(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    closeContextMenu();
+    const row = e.currentTarget;
+    const id = row.dataset.id;
+    const app = findApp(id);
+    if (!app) return;
+    selectRow("app:" + id);
+    const cur = effectiveVolume("app:" + id, app.volume);
+    const step = e.deltaY < 0 ? 1 : -1;
+    const max = app.can_boost ? 500 : 100;
+    const next = Math.max(0, Math.min(max, cur + step));
+    if (next !== cur) {
+      const override = { volume: next };
+      if (next > (app.can_boost ? 100 : 0)) override.muted = false;
+      setOverride("app:" + id, override);
+      ipc({ cmd: "setAppVolume", id, volume: next });
+      paintVolume("app:" + id);
+    }
+  }
+
+  // -------------------------------------------------------- context menu
+  const ctx = () => $("#ctx-menu");
+
+  function closeContextMenu() {
+    const m = ctx();
+    if (m) m.classList.remove("show");
+    ctxTarget = null;
+  }
+
+  function showContextMenu(items, clientX, clientY) {
+    const menu = ctx();
+    const card = $("#flyout-card");
+    menu.innerHTML = "";
+    for (const item of items) {
+      if (item === "sep") {
+        menu.appendChild(el("div", "ctx-sep"));
+        continue;
+      }
+      const row = el("div", "ctx-item");
+      row.appendChild(el("span", "", item.label));
+      if (item.checked) row.appendChild(el("span", "check", "✓"));
+      row.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        closeContextMenu();
+        item.action();
+      });
+      menu.appendChild(row);
+    }
+    menu.classList.add("show");
+    const rect = card.getBoundingClientRect();
+    const mw = menu.offsetWidth || 200;
+    const mh = menu.offsetHeight || 200;
+    let x = clientX - rect.left;
+    let y = clientY - rect.top;
+    x = Math.max(8, Math.min(x, rect.width - mw - 8));
+    y = Math.max(8, Math.min(y, rect.height - mh - 8));
+    menu.style.left = x + "px";
+    menu.style.top = y + "px";
+  }
+
+  function onRowContext(e) {
+    e.preventDefault();
+    e.stopPropagation();
+    const id = e.currentTarget.dataset.id;
+    const app = findApp(id);
+    if (!app) return;
+    selectRow("app:" + id);
+    openAppContextMenu(app, e.clientX, e.clientY);
+  }
+
+  function openAppContextMenu(app, clientX, clientY) {
+    ctxTarget = app.id;
+    const items = [];
+    const muted = effectiveMuted("app:" + app.id, app.muted);
+    items.push({
+      label: muted ? t("unmute") : t("mute"),
+      action: () => toggleAppMute(app.id)
+    });
+    items.push({
+      label: t("ctxReset"),
+      action: () => {
+        setAppVolumeById(app.id, 100);
+        if (effectiveMuted("app:" + app.id, app.muted)) {
+          setOverride("app:" + app.id, { muted: false });
+          ipc({ cmd: "setAppMute", id: app.id, muted: false });
+        }
+      }
+    });
+    if (app.can_boost) {
+      items.push("sep");
+      const boosts = [200, 300, 500];
+      const cur = effectiveVolume("app:" + app.id, app.volume);
+      for (const pct of boosts) {
+        items.push({
+          label: t("ctxBoost") + " " + pct + "%",
+          checked: cur === pct,
+          action: () => setAppVolumeById(app.id, pct)
+        });
+      }
+      items.push({
+        label: t("ctxNormal"),
+        checked: !app.boosted,
+        action: () => setAppVolumeById(app.id, 100)
+      });
+    }
+    items.push("sep");
+    items.push({
+      label: t("ctxHideApp"),
+      action: () => ipc({ cmd: "hideProcess", exe: app.exe, name: app.name })
+    });
+    const rect = $("#flyout-card").getBoundingClientRect();
+    showContextMenu(items, clientX, clientY);
+  }
+
+  function openSelectedContextMenu() {
+    if (!state) return;
+    let id = selectedId;
+    if (id === "device" || !id) {
+      if (!state.apps || !state.apps.length) return;
+      id = "app:" + state.apps[0].id;
+    }
+    const app = findApp(id.slice(4));
+    if (!app) return;
+    const row = fly.rows.get(app.id);
+    const rect = row ? row.pill.getBoundingClientRect() : { left: 60, top: 160 };
+    openAppContextMenu(app, rect.left + 40, rect.top + 8);
+  }
+
+  // ------------------------------------------------------- keyboard / wheel
+  function selectedApp() {
+    if (!selectedId || selectedId.indexOf("app:") !== 0) return null;
+    return findApp(selectedId.slice(4));
+  }
+
+  function cycleSelection(delta) {
+    if (!state) return;
+    const ids = ["device"].concat((state.apps || []).map((a) => "app:" + a.id));
+    let idx = ids.indexOf(selectedId);
+    if (idx < 0) idx = 0;
+    idx = (idx + delta + ids.length) % ids.length;
+    selectedId = ids[idx];
+    applySelection();
+    const row = selectedId.indexOf("app:") === 0 ? fly.rows.get(selectedId.slice(4)) : null;
+    if (row && row.row.scrollIntoView) row.row.scrollIntoView({ block: "nearest" });
+  }
+
+  function adjustSelected(delta) {
+    if (selectedId === "device") {
+      const d = defaultDevice();
+      if (!d) return;
+      setDeviceVolume(effectiveVolume("device", d.volume) + delta * 2);
+      return;
+    }
+    const app = selectedApp();
+    if (!app) return;
+    setAppVolumeById(app.id, effectiveVolume("app:" + app.id, app.volume) + delta);
+  }
+
+  function toggleSelectedMute() {
+    if (selectedId === "device") toggleDeviceMute();
+    else {
+      const app = selectedApp();
+      if (app) toggleAppMute(app.id);
+    }
+  }
+
+  window.addEventListener("keydown", (e) => {
+    if (hotkeyCapture) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.code === "Escape") {
+        hotkeyCapture = null;
+        renderSettings();
+        return;
+      }
+      if (e.code === "Backspace") {
+        ipc({ cmd: "setHotkey", action: hotkeyCapture, hotkey: null });
+        hotkeyCapture = null;
+        renderSettings();
+        return;
+      }
+      if (/^(Control|Shift|Alt|Meta)(Left|Right)$/.test(e.code)) return;
+      const vk = codeToVk(e.code);
+      if (!vk) return;
+      const hotkey = { ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, win: e.metaKey, vk };
+      ipc({ cmd: "setHotkey", action: hotkeyCapture, hotkey });
+      hotkeyCapture = null;
+      renderSettings();
+      return;
+    }
+    if (currentView === "settings") {
+      if (e.key === "Escape") ipc({ cmd: "close" });
+      return;
+    }
+    if (currentView === "welcome") {
+      if (e.key === "Escape") ipc({ cmd: "dismissWelcome" });
+      return;
+    }
+    if (currentView !== "flyout") return;
+    if (e.key === "Escape") {
+      if (ctx().classList.contains("show")) closeContextMenu();
+      else ipc({ cmd: "close" });
+      return;
+    }
+    if (ctx().classList.contains("show")) return;
+    switch (e.code) {
+      case "ArrowUp": e.preventDefault(); cycleSelection(-1); break;
+      case "ArrowDown": e.preventDefault(); cycleSelection(1); break;
+      case "ArrowLeft":
+      case "Minus":
+      case "NumpadSubtract":
+        e.preventDefault(); adjustSelected(-1); break;
+      case "ArrowRight":
+      case "Equal":
+      case "NumpadAdd":
+        e.preventDefault(); adjustSelected(1); break;
+      case "KeyM":
+      case "Period":
+      case "NumpadDecimal":
+        e.preventDefault(); toggleSelectedMute(); break;
+      case "Space":
+        e.preventDefault(); openSelectedContextMenu(); break;
+      default: break;
+    }
+  });
+
+  window.addEventListener("pointerdown", (e) => {
+    if (!e.target.closest || !e.target.closest("#ctx-menu")) closeContextMenu();
+  });
+
+  // ------------------------------------------------------------- settings
+  const HOTKEY_DEFS = [
+    { action: "open_flyout", labelKey: "hkOpenFlyout" },
+    { action: "open_settings", labelKey: "hkOpenSettings" },
+    { action: "volume_up", labelKey: "hkVolumeUp" },
+    { action: "volume_down", labelKey: "hkVolumeDown" }
+  ];
+
+  function renderSettings() {
+    if (!state) return;
+    const title = $("#settings-title");
+    if (title) title.textContent = t("settingsTitle");
+    $("#hotkeys-title").textContent = t("hotkeysTitle");
+    $("#hotkeys-hint").textContent = t("hotkeysHint");
+    $("#processes-title").textContent = t("processesTitle");
+    $("#processes-hint").textContent = t("processesHint");
+    $("#active-title").textContent = t("activeTitle");
+    $("#active-hint").textContent = t("activeHint");
+    $("#hidden-title").textContent = t("hiddenTitle");
+    $("#hidden-hint").textContent = t("hiddenHint");
+    $("#active-empty").textContent = t("activeEmpty");
+    $("#hidden-empty").textContent = t("hiddenEmpty");
+    $("#footer-app").textContent = t("footer").replace("{v}", state.version || "");
+    $("#author-link").textContent = t("author");
+    $("#settings-close").title = t("close");
+
+    const list = $("#hotkey-list");
+    if (!list.dataset.built) {
+      list.dataset.built = "1";
+      for (const def of HOTKEY_DEFS) {
+        const row = el("div", "hotkey-row");
+        row.dataset.action = def.action;
+        const label = el("div", "hotkey-label", "");
+        const field = el("button", "hotkey-field");
+        field.type = "button";
+        field.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          hotkeyCapture = def.action;
+          renderSettings();
+        });
+        row.append(label, field);
+        list.appendChild(row);
+      }
+    }
+    for (const def of HOTKEY_DEFS) {
+      const row = list.querySelector('[data-action="' + def.action + '"]');
+      if (!row) continue;
+      row.querySelector(".hotkey-label").textContent = t(def.labelKey);
+      const field = row.querySelector(".hotkey-field");
+      const capturing = hotkeyCapture === def.action;
+      const hk = state.hotkeys ? state.hotkeys[def.action] : null;
+      field.textContent = capturing ? t("hkPress") : (hotkeyLabel(hk) || t("hkEmpty"));
+      field.classList.toggle("capturing", capturing);
+      field.classList.toggle("empty", !capturing && !hotkeyLabel(hk));
+      field.title = capturing ? "" : (t("hkOpenSettings") + "…");
+    }
+
+    const activeItems = state.active_processes || [];
+    const hiddenItems = (state.hidden || []).map((h) => ({ exe: h.exe, name: h.name, icon: null }));
+    renderProcessList($("#active-list"), $("#active-empty"), activeItems, "hide");
+    renderProcessList($("#hidden-list"), $("#hidden-empty"), hiddenItems, "show");
+  }
+
+  function renderProcessList(container, emptyEl, items, mode) {
+    const sig = items.map((i) => i.exe + "|" + i.name).join(",");
+    if (emptyEl) emptyEl.hidden = items.length > 0;
+    container.style.display = items.length ? "" : "none";
+    if (container.dataset.sig === sig) return;
+    container.dataset.sig = sig;
+    container.innerHTML = "";
+    for (const item of items) {
+      const row = el("div", "process-row");
+      const icon = el("div", "process-icon");
+      if (item.icon) icon.innerHTML = '<img alt="" src="' + item.icon + '">';
+      else icon.textContent = ((item.name || item.exe || "?").trim().charAt(0) || "?").toUpperCase();
+      const info = el("div", "process-info");
+      const name = el("div", "process-name", "");
+      name.textContent = item.name || item.exe || "?";
+      const exe = el("div", "process-exe", "");
+      exe.textContent = item.exe || "";
+      info.append(name, exe);
+      const btn = el("button", "pill-btn", mode === "hide" ? t("hide") : t("show"));
+      btn.type = "button";
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        if (mode === "hide") ipc({ cmd: "hideProcess", exe: item.exe, name: item.name || item.exe });
+        else ipc({ cmd: "unhideProcess", exe: item.exe });
+      });
+      row.append(icon, info, btn);
+      container.appendChild(row);
+    }
+  }
+
+  // -------------------------------------------------------------- welcome
+  function renderWelcome() {
+    $("#welcome-title").textContent = t("welcomeTitle");
+    $("#welcome-guide-title").textContent = t("welcomeGuideTitle");
+    $("#welcome-guide-hint").textContent = t("welcomeGuideHint");
+    $("#welcome-close").title = t("close");
+    const list = $("#guide-list");
+    const sig = locale + "|" + (state ? state.version : "");
+    if (list.dataset.sig === sig) return;
+    list.dataset.sig = sig;
+    list.innerHTML = "";
+    const guide = t("guide") || [];
+    guide.forEach((text, i) => {
+      const item = el("li", "guide-item");
+      item.appendChild(el("span", "guide-num", String(i + 1)));
+      const span = el("span", "", "");
+      span.textContent = text;
+      item.appendChild(span);
+      list.appendChild(item);
+    });
+  }
+
+  // -------------------------------------------------------------- view mgmt
+  function applyView(view) {
+    currentView = view;
+    document.body.dataset.view = view;
+    document.documentElement.lang = locale;
+    closeContextMenu();
+    if (view !== "settings") hotkeyCapture = null;
+    if (view === "flyout") {
+      renderFlyout();
+      requestAnimationFrame(scheduleFlyoutResize);
+    } else if (view === "settings") {
+      renderSettings();
+      ipc({ cmd: "resize", width: 880, height: 640 });
+    } else if (view === "welcome") {
+      renderWelcome();
+      ipc({ cmd: "resize", width: 760, height: 580 });
+    }
+  }
+
+  function showToast(message) {
+    const id = currentView === "settings" ? "toast-settings" : currentView === "welcome" ? "toast-welcome" : "toast-flyout";
+    const toast = document.getElementById(id);
+    if (!toast) return;
+    toast.textContent = message;
+    toast.classList.add("show");
+    clearTimeout(toast._timer);
+    toast._timer = setTimeout(() => toast.classList.remove("show"), 2600);
+  }
+
+  window.__etEvent = function (ev) {
+    if (!ev || typeof ev !== "object") return;
+    if (ev.type === "state" && ev.state) {
+      state = ev.state;
+      if (ev.locale) locale = ev.locale;
+      lastStateAt = now();
+      document.documentElement.lang = locale;
+      if (currentView === "flyout") renderFlyout();
+      else if (currentView === "settings") renderSettings();
+      else renderWelcome();
+    } else if (ev.type === "view" && ev.view) {
+      applyView(ev.view);
+    } else if (ev.type === "toast") {
+      showToast(ev.message || "");
+    }
+  };
+
+  // ------------------------------------------------------------- static wiring
+  function wire() {
+    $("#btn-settings").addEventListener("click", (e) => { e.stopPropagation(); ipc({ cmd: "openView", view: "settings" }); });
+    $("#btn-help").addEventListener("click", (e) => { e.stopPropagation(); ipc({ cmd: "openView", view: "welcome" }); });
+    $("#btn-device-mute").addEventListener("click", (e) => { e.stopPropagation(); toggleDeviceMute(); });
+    $("#btn-prev").addEventListener("click", (e) => { e.stopPropagation(); ipc({ cmd: "previousDevice" }); });
+    $("#btn-next").addEventListener("click", (e) => { e.stopPropagation(); ipc({ cmd: "nextDevice" }); });
+    $("#device-name").addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (!state || state.devices.length < 2) return;
+      const rect = e.currentTarget.getBoundingClientRect();
+      if (e.clientX < rect.left + rect.width / 2) ipc({ cmd: "previousDevice" });
+      else ipc({ cmd: "nextDevice" });
+    });
+    $("#settings-close").addEventListener("click", (e) => { e.stopPropagation(); ipc({ cmd: "close" }); });
+    $("#welcome-close").addEventListener("click", (e) => { e.stopPropagation(); ipc({ cmd: "dismissWelcome" }); });
+    $("#author-link").addEventListener("click", (e) => { e.stopPropagation(); ipc({ cmd: "openUrl", url: "https://github.com/zomb1ch" }); });
+    for (const bar of $$(".titlebar")) {
+      bar.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0 || (e.target.closest && e.target.closest("button"))) return;
+        ipc({ cmd: "drag" });
+      });
+    }
+    // Prevent the page itself from navigating on stray drops / context menus.
+    window.addEventListener("contextmenu", (e) => {
+      if (!(e.target.closest && e.target.closest(".pill"))) {
+        if (currentView === "flyout" && !(e.target.closest && e.target.closest(".app-row"))) e.preventDefault();
+      }
+    });
+    window.addEventListener("dragstart", (e) => e.preventDefault());
+  }
+
+  wire();
+  requestAnimationFrame(animatePeaks);
+  ipc({ cmd: "ready" });
+})();
+</script>
+</body>
+</html>
